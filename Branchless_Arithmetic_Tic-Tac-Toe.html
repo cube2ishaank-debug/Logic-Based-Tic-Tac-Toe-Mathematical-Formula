@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branchless Arithmetic Tic-Tac-Toe</title>
+<style>
+*{box-sizing:border-box;letter-spacing:normal}
+body{margin:0 auto;max-width:8.5in;padding:1in 1in .75in;background:#fff;color:#000;font:12pt/2 "Times New Roman",Times,serif}
+h1,h2{font-size:12pt;font-weight:bold}
+h1{text-align:center;margin:0}
+h2{margin:1em 0 0}
+p{margin:0;text-align:justify;hyphens:auto}
+p+p.indent{text-indent:.5in}
+.center{text-align:center}
+.abstract{margin:1em .5in}
+.equation{display:grid;grid-template-columns:3em 1fr 3em;text-align:center;margin:.25em 0}
+.equation span:last-child{text-align:right}
+figure{margin:1em 0}
+figcaption{text-align:center}
+.controls{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+button{font:inherit;color:#000;background:#fff;border:0;cursor:pointer}
+.controls button{border:1px solid #000;padding:0 18px;min-height:44px}
+.controls button:hover{background:#000;color:#fff}
+button:disabled{cursor:default}
+button:focus-visible,a:focus-visible{outline:2px dashed #000;outline-offset:-5px}
+#statusBanner{text-align:center;font-style:italic;margin:.5em 0}
+#boardGrid{display:grid;grid-template-columns:repeat(3,1fr);width:min(100%,312px);margin:0 auto .75em}
+#boardGrid button{aspect-ratio:1;position:relative;padding:0;font:48pt/1 "Times New Roman",Times,serif}
+#boardGrid button:not(:nth-child(3n)){border-right:1px solid #000}
+#boardGrid button:nth-child(-n+6){border-bottom:1px solid #000}
+#boardGrid button:not(:disabled):hover{box-shadow:inset 0 0 0 2px #000}
+#boardGrid small{position:absolute;top:6px;left:8px;font-size:10pt}
+#boardGrid .last{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:8px}
+#boardGrid .win{background:#000;color:#fff}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;border-top:2px solid #000;border-bottom:2px solid #000;line-height:1.5}
+th,td{padding:5px 8px;text-align:center;vertical-align:top}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+thead{border-bottom:1px solid #000}
+th{font-weight:normal;font-style:italic}
+.fired{font-weight:bold}
+a{color:#000}
+footer{margin-top:2em;border-top:1px solid #000;padding-top:.5em}
+footer p{text-align:left;overflow-wrap:anywhere}
+@media(max-width:600px){body{padding:24px 16px}.abstract{margin:1em 0}p{text-align:left}}
+</style>
+</head>
+<body>
+<h1>Branchless Arithmetic Tic-Tac-Toe:<br>Move Selection by Lagrange Indicator Polynomials</h1>
+
+<p class="abstract"><b>Abstract.</b> We present an interactive Tic-Tac-Toe program in which the next move is selected by a hierarchy of six priority layers. The layer indicators are evaluated as Lagrange polynomials over exact rational arithmetic, and their outputs are combined into a single expression.</p>
+
+<h2>1. Formulation</h2>
+<p>Each square of the board <i>T</i> takes the value 0 (empty), 1 (user, O), or 2 (program, X). For a finite domain <i>D</i> and a target <i>k</i> in <i>D</i>, the indicator of <i>x</i> = <i>k</i> is</p>
+<div class="equation"><span></span><span><i>L</i><sub>k</sub>(<i>x</i>) = &prod;<sub><i>d</i> &isin; <i>D</i>, <i>d</i> &ne; <i>k</i></sub> (<i>x</i> &minus; <i>d</i>) / (<i>k</i> &minus; <i>d</i>).</span><span>(1)</span></div>
+<p>Each layer <i>m</i> yields a proposed square &mu;<sub>m</sub> and an activation &alpha;<sub>m</sub> in {0, 1}. The selected move is</p>
+<div class="equation"><span></span><span><i>M</i>(<i>T</i>) = &Sigma;<sub>m=1</sub><sup>6</sup> &alpha;&#771;<sub>m</sub> &mu;<sub>m</sub>, &nbsp; &alpha;&#771;<sub>m</sub> = &alpha;<sub>m</sub> &prod;<sub><i>q</i>&lt;<i>m</i></sub> (1 &minus; &alpha;<sub>q</sub>).</span><span>(2)</span></div>
+
+<h2>2. Interactive Demonstration</h2>
+<figure>
+<p id="errorBox" role="alert" hidden></p>
+<p id="statusBanner" aria-live="polite"></p>
+<div id="boardGrid"></div>
+<div class="controls">
+<button id="toggleStarterBtn" type="button">First move: <span id="starterLabel">User (O)</span></button>
+<button id="resetBtn" type="button">New game</button>
+</div>
+<figcaption><b>Figure 1.</b> Game board. Squares are numbered 1&ndash;9; the program&rsquo;s latest move is underlined.</figcaption>
+</figure>
+
+<h2>3. Layer Evaluation</h2>
+<p class="center"><b>Table 1.</b> Priority layers at the latest program move (selected layer in bold).</p>
+<div class="scroll"><table>
+<thead><tr><th>Layer</th><th>Purpose</th><th>&mu;<sub>m</sub></th><th>&alpha;<sub>m</sub></th><th>&alpha;&#771;<sub>m</sub></th></tr></thead>
+<tbody id="telemetryBody"></tbody>
+</table></div>
+
+<footer>
+<p>To report a software error, a game in which the program loses, or other unexpected behavior, email <a id="reportLink" href="mailto:cube2ishaank@gmail.com">cube2ishaank@gmail.com</a>.</p>
+</footer>
+
+  <script>
+    // =========================================================================
+    // Board Geometry & Six-Layer Hierarchy Definitions
+    // =========================================================================
+    const WINNING_LINES = [
+      [0, 1, 2], // Row 1 (1, 2, 3)
+      [3, 4, 5], // Row 2 (4, 5, 6)
+      [6, 7, 8], // Row 3 (7, 8, 9)
+      [0, 3, 6], // Col 1 (1, 4, 7)
+      [1, 4, 7], // Col 2 (2, 5, 8)
+      [2, 5, 8], // Col 3 (3, 6, 9)
+      [0, 4, 8], // Main diagonal (1, 5, 9)
+      [2, 4, 6], // Anti-diagonal (3, 5, 7)
+    ];
+
+    const LINES_THROUGH_CELL = Array.from({ length: 9 }, (_, cellIdx) =>
+      WINNING_LINES
+        .map((line, lIdx) => (line.includes(cellIdx) ? lIdx : -1))
+        .filter((lIdx) => lIdx !== -1)
+    );
+
+    const PRIORITY_LAYERS = [
+      { id: 1, name: "Win in One", rule: "Line sum s_l = 4 on an empty square" },
+      { id: 2, name: "Block Loss in One", rule: "Line sum s_l = 2, 1 empty cell in line, empty square" },
+      { id: 3, name: "Prevent Fork & Opposite-Corners Trap", rule: "Blocks f_i >= 2 O fork threats or opposite-corners trap" },
+      { id: 4, name: "Center (Square 5)", rule: "Takes center 5 whenever t_5 = 0" },
+      { id: 5, name: "Open Corner", rule: "Prefers corners 1, 3, 7, 9" },
+      { id: 6, name: "Fallback Empty Square", rule: "First available empty square in 1..9" },
+    ];
+
+    // =========================================================================
+    // Exact BigInt Rational Arithmetic (Division-by-Zero Safe)
+    // =========================================================================
+    function gcdBigInt(a, b) {
+      let x = a < 0n ? -a : a;
+      let y = b < 0n ? -b : b;
+      while (y !== 0n) {
+        const rem = x % y;
+        x = y;
+        y = rem;
+      }
+      return x === 0n ? 1n : x;
+    }
+
+    function rat(num, den = 1n) {
+      const n = BigInt(num);
+      const d = BigInt(den);
+      // Guard safely against zero denominator
+      const safeDen = d === 0n ? 1n : d;
+      const sign = safeDen < 0n ? -1n : 1n;
+      const sn = n * sign;
+      const sd = safeDen * sign;
+      const g = gcdBigInt(sn, sd);
+      return { n: sn / g, d: sd / g };
+    }
+
+    function ratAdd(a, b) {
+      return rat(a.n * b.d + b.n * a.d, a.d * b.d);
+    }
+
+    function ratSub(a, b) {
+      return rat(a.n * b.d - b.n * a.d, a.d * b.d);
+    }
+
+    function ratMul(a, b) {
+      return rat(a.n * b.n, a.d * b.d);
+    }
+
+    function ratDiv(a, b) {
+      if (b.n === 0n) {
+        return rat(0n, 1n);
+      }
+      return rat(a.n * b.d, a.d * b.n);
+    }
+
+    function ratToNumber(r) {
+      const whole = r.n / r.d;
+      const numVal = Number(whole);
+      return Number.isSafeInteger(numVal) ? numVal : 0;
+    }
+
+    function domainRange(maxVal) {
+      return Array.from({ length: maxVal + 1 }, (_, i) => i);
+    }
+
+    // =========================================================================
+    // Branchless Polynomial Indicators & Move Selector
+    // =========================================================================
+
+    // Lagrange-style indicator: equals 1/1 when xRat === target, 0/1 for all other d in domain.
+    // Skips d === target in numerator and denominator so 0/0 never occurs.
+    function lagrangeIndicator(xRat, target, domain) {
+      const targetRat = rat(target, 1n);
+      let num = rat(1n, 1n);
+      let den = rat(1n, 1n);
+      for (const d of domain) {
+        if (d === target) continue;
+        const dRat = rat(d, 1n);
+        num = ratMul(num, ratSub(xRat, dRat));
+        den = ratMul(den, ratSub(targetRat, dRat));
+      }
+      return ratDiv(num, den);
+    }
+
+    // Returns 1/1 if countRat is in {1, ..., maxVal}, and 0/1 if countRat === 0.
+    function positiveIndicator(countRat, maxVal) {
+      const zeroInd = lagrangeIndicator(countRat, 0, domainRange(maxVal));
+      return ratSub(rat(1n, 1n), zeroInd);
+    }
+
+    // Returns 1/1 if valRat is in {2, ..., maxVal}, and 0/1 if valRat in {0, 1}.
+    function atLeastTwoIndicator(valRat, maxVal) {
+      const dom = domainRange(maxVal);
+      const ind0 = lagrangeIndicator(valRat, 0, dom);
+      const ind1 = lagrangeIndicator(valRat, 1, dom);
+      return ratSub(ratSub(rat(1n, 1n), ind0), ind1);
+    }
+
+    // Given weights for cells 0..8:
+    // - Converts positive weights to binary flags a_r in {0, 1}
+    // - Uses prefix-sum zero indicator so ONLY the first active square stays 1
+    // - Returns { mu: chosenSquare(1..9 or 0), alpha: layerActive(0 or 1) }
+    function selectFirstMove(weights) {
+      const flags = weights.map((w) => positiveIndicator(w, 16));
+      const activeCount = flags.reduce((acc, f) => ratAdd(acc, f), rat(0n, 1n));
+      const layerAlpha = positiveIndicator(activeCount, 9);
+
+      let mu = rat(0n, 1n);
+      let prefixSum = rat(0n, 1n);
+      const prefixDomain = domainRange(9);
+
+      for (let i = 0; i < 9; i++) {
+        const squareLoc = rat(i + 1, 1n);
+        const firstGate = lagrangeIndicator(prefixSum, 0, prefixDomain);
+        const aHat = ratMul(flags[i], firstGate);
+        mu = ratAdd(mu, ratMul(squareLoc, aHat));
+        prefixSum = ratAdd(prefixSum, flags[i]);
+      }
+
+      return { mu, alpha: layerAlpha };
+    }
+
+    // Evaluates the 6-layer branchless model on board[0..8] without if-else inside formula logic.
+    function evaluateBranchlessModel(board) {
+      const t = board.map((v) => rat(Number(v), 1n));
+      const cellDomain = domainRange(2);
+      const lineSumDomain = domainRange(5);
+      const emptyCountDomain = domainRange(3);
+      const forkDomain = domainRange(4);
+      const hypSumDomain = domainRange(6);
+
+      const lineSums = WINNING_LINES.map((line) =>
+        line.reduce((acc, cellIdx) => ratAdd(acc, t[cellIdx]), rat(0n, 1n))
+      );
+      const cellEmpty = t.map((val) => lagrangeIndicator(val, 0, cellDomain));
+      const lineEmptyCounts = WINNING_LINES.map((line) =>
+        line.reduce((acc, cellIdx) => ratAdd(acc, cellEmpty[cellIdx]), rat(0n, 1n))
+      );
+
+      // Layer 1: Win in One (line sum == 4 and empty square)
+      const lineWin = lineSums.map((s) => lagrangeIndicator(s, 4, lineSumDomain));
+      const wWin = Array.from({ length: 9 }, (_, idx) =>
+        LINES_THROUGH_CELL[idx].reduce(
+          (acc, lIdx) => ratAdd(acc, ratMul(lineWin[lIdx], cellEmpty[idx])),
+          rat(0n, 1n)
+        )
+      );
+      const layer1 = selectFirstMove(wWin);
+
+      // Layer 2: Block Loss in One (line sum == 2, exactly 1 empty cell in line, and empty square)
+      const lineBlock = WINNING_LINES.map((_, lIdx) =>
+        ratMul(
+          lagrangeIndicator(lineSums[lIdx], 2, lineSumDomain),
+          lagrangeIndicator(lineEmptyCounts[lIdx], 1, emptyCountDomain)
+        )
+      );
+      const wBlock = Array.from({ length: 9 }, (_, idx) =>
+        LINES_THROUGH_CELL[idx].reduce(
+          (acc, lIdx) => ratAdd(acc, ratMul(lineBlock[lIdx], cellEmpty[idx])),
+          rat(0n, 1n)
+        )
+      );
+      const layer2 = selectFirstMove(wBlock);
+
+      // Layer 3: Prevent Fork (f_i >= 2) & Opposite-Corners Trap
+      const forkThreatCounts = Array.from({ length: 9 }, (_, idx) => {
+        const threatSum = LINES_THROUGH_CELL[idx].reduce((acc, lIdx) => {
+          const hypLineSum = ratAdd(lineSums[lIdx], rat(1n, 1n));
+          const isTwoOThreat = ratMul(
+            lagrangeIndicator(hypLineSum, 3, hypSumDomain),
+            lagrangeIndicator(lineEmptyCounts[lIdx], 2, emptyCountDomain)
+          );
+          return ratAdd(acc, isTwoOThreat);
+        }, rat(0n, 1n));
+        return ratMul(cellEmpty[idx], threatSum);
+      });
+
+      const forkSquareInd = forkThreatCounts.map((f) => atLeastTwoIndicator(f, 4));
+
+      // Opposite-corners trap: (O at 1 & 9 while X at 5) or (O at 3 & 7 while X at 5) -> prefer edges 2, 4, 6, 8
+      const oppCornersA = ratMul(
+        ratMul(lagrangeIndicator(t[0], 1, cellDomain), lagrangeIndicator(t[8], 1, cellDomain)),
+        lagrangeIndicator(t[4], 2, cellDomain)
+      );
+      const oppCornersB = ratMul(
+        ratMul(lagrangeIndicator(t[2], 1, cellDomain), lagrangeIndicator(t[6], 1, cellDomain)),
+        lagrangeIndicator(t[4], 2, cellDomain)
+      );
+      const oppTrapActive = positiveIndicator(ratAdd(oppCornersA, oppCornersB), 2);
+      const edgeMask = [0, 1, 0, 1, 0, 1, 0, 1, 0];
+      const edgeTrapWeights = Array.from({ length: 9 }, (_, idx) =>
+        ratMul(oppTrapActive, ratMul(cellEmpty[idx], rat(edgeMask[idx], 1n)))
+      );
+
+      const wFork = Array.from({ length: 9 }, (_, idx) =>
+        ratAdd(forkSquareInd[idx], edgeTrapWeights[idx])
+      );
+      const layer3 = selectFirstMove(wFork);
+
+      // Layer 4: Center (square 5, index 4) whenever empty
+      const layer4 = {
+        mu: ratMul(rat(5n, 1n), cellEmpty[4]),
+        alpha: cellEmpty[4],
+      };
+
+      // Layer 5: Open Corner (1, 3, 7, 9 -> indices 0, 2, 6, 8)
+      const cornerMask = [1, 0, 1, 0, 0, 0, 1, 0, 1];
+      const wCorner = Array.from({ length: 9 }, (_, idx) =>
+        ratMul(cellEmpty[idx], rat(cornerMask[idx], 1n))
+      );
+      const layer5 = selectFirstMove(wCorner);
+
+      // Layer 6: Fallback first empty square
+      const layer6 = selectFirstMove(cellEmpty);
+
+      // Gated priority combination: alpha_tilde_m = alpha_m * prod_{q < m} (1 - alpha_q)
+      const rawLayers = [layer1, layer2, layer3, layer4, layer5, layer6];
+      let noHigherFired = rat(1n, 1n);
+      let finalMoveRat = rat(0n, 1n);
+
+      const layers = rawLayers.map((layer, idx) => {
+        const gatedAlphaRat = ratMul(layer.alpha, noHigherFired);
+        finalMoveRat = ratAdd(finalMoveRat, ratMul(gatedAlphaRat, layer.mu));
+        noHigherFired = ratMul(noHigherFired, ratSub(rat(1n, 1n), layer.alpha));
+        return {
+          ...PRIORITY_LAYERS[idx],
+          mu: ratToNumber(layer.mu),
+          alpha: ratToNumber(layer.alpha),
+          gatedAlpha: ratToNumber(gatedAlphaRat),
+        };
+      });
+
+      return {
+        move: ratToNumber(finalMoveRat),
+        rationalMove: `${finalMoveRat.n.toString()}/${finalMoveRat.d.toString()}`,
+        lineSums: lineSums.map(ratToNumber),
+        forkThreatCounts: forkThreatCounts.map(ratToNumber),
+        layers,
+        firedLayer: layers.find((l) => l.gatedAlpha === 1) || null,
+      };
+    }
+
+    // =========================================================================
+    // UI State & Safe Rendering
+    // =========================================================================
+    let board = Array(9).fill(0);
+    let userStarts = true;
+    let isGameOver = false;
+    let winningLine = null;
+    let lastBotIdx = -1;
+    let history = [];
+
+    const $ = (id) => document.getElementById(id);
+    const errorBox = $("errorBox"), boardGrid = $("boardGrid"), statusBanner = $("statusBanner");
+    const starterLabel = $("starterLabel"), telemetryBodyEl = $("telemetryBody");
+
+    function showError(msg) {
+      errorBox.textContent = `An error occurred: ${msg}`;
+      errorBox.hidden = false;
+    }
+
+    function clearError() {
+      errorBox.hidden = true;
+    }
+
+    function inspectBoardOutcome(b) {
+      for (const line of WINNING_LINES) {
+        const [a, c, d] = line;
+        if (b[a] !== 0 && b[a] === b[c] && b[c] === b[d]) {
+          return { winner: b[a], line };
+        }
+      }
+      if (!b.includes(0)) {
+        return { winner: 0, line: null };
+      }
+      return null;
+    }
+
+    function updateStatus(text) {
+      statusBanner.textContent = text;
+    }
+
+    function updateReportLink() {
+      const body = `Move order: ${history.join(", ") || "none"}\nDescription: `;
+      $("reportLink").href = "mailto:cube2ishaank@gmail.com?subject=" +
+        encodeURIComponent("Tic-Tac-Toe bug report") + "&body=" + encodeURIComponent(body);
+    }
+
+    function renderBoard() {
+      boardGrid.innerHTML = "";
+      board.forEach((v, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.disabled = isGameOver || v !== 0;
+        if (winningLine && winningLine.includes(idx)) btn.className = "win";
+        else if (idx === lastBotIdx) btn.className = "last";
+        btn.setAttribute("aria-label", `Square ${idx + 1}: ${["empty", "O", "X"][v]}`);
+        btn.innerHTML = `<small>${idx + 1}</small>${["", "O", "X"][v]}`;
+        btn.addEventListener("click", () => handleUserClick(idx));
+        boardGrid.appendChild(btn);
+      });
+      updateReportLink();
+    }
+
+    function renderTelemetry(telemetry) {
+      const rows = telemetry ? telemetry.layers : PRIORITY_LAYERS;
+      telemetryBodyEl.innerHTML = rows
+        .map((l) =>
+          `<tr class="${l.gatedAlpha === 1 ? "fired" : ""}"><td>${l.id}</td><td>${l.name}</td>` +
+          `<td>${l.mu ?? 0}</td><td>${l.alpha ?? 0}</td><td>${l.gatedAlpha ?? 0}</td></tr>`
+        )
+        .join("");
+    }
+
+    function finishMatch(outcome) {
+      isGameOver = true;
+      winningLine = outcome.line;
+      updateStatus(["The game is a draw.", "The user (O) wins.", "The program (X) wins."][outcome.winner]);
+      renderBoard();
+    }
+
+    function runBotTurn() {
+      const telemetry = evaluateBranchlessModel(board);
+      renderTelemetry(telemetry);
+
+      let chosenIdx = telemetry.move - 1;
+      if (chosenIdx < 0 || chosenIdx > 8 || board[chosenIdx] !== 0) {
+        chosenIdx = board.findIndex((cell) => cell === 0);
+      }
+
+      if (chosenIdx >= 0 && chosenIdx < 9 && board[chosenIdx] === 0) {
+        board[chosenIdx] = 2;
+        lastBotIdx = chosenIdx;
+        history.push("X" + (chosenIdx + 1));
+      }
+
+      const outcome = inspectBoardOutcome(board);
+      if (outcome) {
+        finishMatch(outcome);
+        return;
+      }
+
+      updateStatus(`The program (X) selected square ${lastBotIdx + 1}. It is your turn (O).`);
+      renderBoard();
+    }
+
+    function handleUserClick(cellIdx) {
+      try {
+        clearError();
+        if (isGameOver || cellIdx < 0 || cellIdx > 8 || board[cellIdx] !== 0) return;
+
+        board[cellIdx] = 1;
+        history.push("O" + (cellIdx + 1));
+        const outcome = inspectBoardOutcome(board);
+        if (outcome) {
+          finishMatch(outcome);
+          return;
+        }
+
+        runBotTurn();
+      } catch (err) {
+        showError(err && err.message ? err.message : String(err));
+      }
+    }
+
+    function resetGame() {
+      try {
+        clearError();
+        board = Array(9).fill(0);
+        isGameOver = false;
+        winningLine = null;
+        lastBotIdx = -1;
+        history = [];
+        renderBoard();
+        renderTelemetry(null);
+
+        if (userStarts) {
+          updateStatus("It is your turn (O). Select any empty square.");
+        } else {
+          runBotTurn();
+        }
+      } catch (err) {
+        showError(err && err.message ? err.message : String(err));
+      }
+    }
+
+    $("toggleStarterBtn").addEventListener("click", () => {
+      userStarts = !userStarts;
+      starterLabel.textContent = userStarts ? "User (O)" : "Program (X)";
+      resetGame();
+    });
+    $("resetBtn").addEventListener("click", resetGame);
+
+    resetGame();
+  </script>
+</body>
+</html>
